@@ -1,0 +1,480 @@
+"""
+Background Remover - Modern GUI Application
+Beautiful interface with drag-and-drop, preview, and batch processing
+Install: pip install rembg pillow tkinterdnd2
+"""
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from tkinterdnd2 import DND_FILES, TkinterDnD
+from PIL import Image, ImageTk
+from pathlib import Path
+import threading
+import os
+
+class BackgroundRemoverGUI:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Background Remover Pro")
+        self.root.geometry("1000x700")
+        self.root.configure(bg="#1a1a2e")
+        
+        # Variables
+        self.input_path = None
+        self.output_path = None
+        self.processing = False
+        self.preview_image = None
+        self.result_image = None
+        
+        # Style configuration
+        self.setup_styles()
+        
+        # Create UI
+        self.create_header()
+        self.create_main_area()
+        self.create_footer()
+        
+    def setup_styles(self):
+        """Configure custom styles"""
+        style = ttk.Style()
+        style.theme_use('clam')
+        
+        # Configure colors
+        bg_color = "#1a1a2e"
+        accent_color = "#00d4ff"
+        button_color = "#0f3460"
+        
+        style.configure("Title.TLabel", 
+                       background=bg_color, 
+                       foreground=accent_color,
+                       font=("Helvetica", 24, "bold"))
+        
+        style.configure("Subtitle.TLabel",
+                       background=bg_color,
+                       foreground="#ffffff",
+                       font=("Helvetica", 10))
+        
+        style.configure("Custom.TButton",
+                       background=button_color,
+                       foreground="#ffffff",
+                       borderwidth=0,
+                       font=("Helvetica", 11, "bold"),
+                       padding=10)
+        
+        style.map("Custom.TButton",
+                 background=[("active", accent_color)])
+        
+    def create_header(self):
+        """Create header with title"""
+        header = tk.Frame(self.root, bg="#1a1a2e", height=100)
+        header.pack(fill="x", padx=20, pady=(20, 10))
+        
+        title = ttk.Label(header, text="🎨 Background Remover Pro", style="Title.TLabel")
+        title.pack()
+        
+        subtitle = ttk.Label(header, 
+                            text="Remove backgrounds with AI precision • Supports JPG, PNG, WEBP",
+                            style="Subtitle.TLabel")
+        subtitle.pack()
+        
+    def create_main_area(self):
+        """Create main content area"""
+        main = tk.Frame(self.root, bg="#1a1a2e")
+        main.pack(fill="both", expand=True, padx=20, pady=10)
+        
+        # Left panel - Input
+        left_panel = tk.Frame(main, bg="#0f3460", relief="flat", bd=2)
+        left_panel.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        
+        self.create_upload_area(left_panel)
+        
+        # Right panel - Output
+        right_panel = tk.Frame(main, bg="#0f3460", relief="flat", bd=2)
+        right_panel.pack(side="right", fill="both", expand=True, padx=(10, 0))
+        
+        self.create_preview_area(right_panel)
+        
+    def create_upload_area(self, parent):
+        """Create drag and drop upload area"""
+        # Header
+        header = tk.Frame(parent, bg="#0f3460")
+        header.pack(fill="x", padx=15, pady=15)
+        
+        tk.Label(header, 
+                text="📥 Original Image",
+                bg="#0f3460",
+                fg="#00d4ff",
+                font=("Helvetica", 14, "bold")).pack(anchor="w")
+        
+        # Drop zone
+        self.drop_zone = tk.Frame(parent, bg="#162447", relief="solid", bd=2)
+        self.drop_zone.pack(fill="both", expand=True, padx=15, pady=(0, 15))
+        
+        # Register drop target
+        self.drop_zone.drop_target_register(DND_FILES)
+        self.drop_zone.dnd_bind('<<Drop>>', self.on_drop)
+        
+        # Drop zone content
+        self.drop_content = tk.Frame(self.drop_zone, bg="#162447")
+        self.drop_content.place(relx=0.5, rely=0.5, anchor="center")
+        
+        # Icon and text
+        icon_label = tk.Label(self.drop_content,
+                             text="📁",
+                             bg="#162447",
+                             fg="#00d4ff",
+                             font=("Helvetica", 48))
+        icon_label.pack(pady=(0, 10))
+        
+        text_label = tk.Label(self.drop_content,
+                             text="Drag & Drop Image Here\nor",
+                             bg="#162447",
+                             fg="#ffffff",
+                             font=("Helvetica", 12))
+        text_label.pack(pady=(0, 10))
+        
+        # Browse button
+        browse_btn = tk.Button(self.drop_content,
+                              text="Browse Files",
+                              bg="#00d4ff",
+                              fg="#1a1a2e",
+                              font=("Helvetica", 11, "bold"),
+                              relief="flat",
+                              padx=30,
+                              pady=10,
+                              cursor="hand2",
+                              command=self.browse_file)
+        browse_btn.pack()
+        
+        # Preview canvas
+        self.input_canvas = tk.Canvas(self.drop_zone, bg="#162447", highlightthickness=0)
+        self.input_canvas.pack_forget()
+        
+    def create_preview_area(self, parent):
+        """Create result preview area"""
+        # Header
+        header = tk.Frame(parent, bg="#0f3460")
+        header.pack(fill="x", padx=15, pady=15)
+        
+        tk.Label(header,
+                text="✨ Result Preview",
+                bg="#0f3460",
+                fg="#00d4ff",
+                font=("Helvetica", 14, "bold")).pack(anchor="w")
+        
+        # Preview zone
+        self.preview_zone = tk.Frame(parent, bg="#162447", relief="solid", bd=2)
+        self.preview_zone.pack(fill="both", expand=True, padx=15, pady=(0, 15))
+        
+        # Placeholder
+        self.preview_placeholder = tk.Frame(self.preview_zone, bg="#162447")
+        self.preview_placeholder.place(relx=0.5, rely=0.5, anchor="center")
+        
+        tk.Label(self.preview_placeholder,
+                text="🎯",
+                bg="#162447",
+                fg="#555555",
+                font=("Helvetica", 48)).pack(pady=(0, 10))
+        
+        tk.Label(self.preview_placeholder,
+                text="Result will appear here",
+                bg="#162447",
+                fg="#888888",
+                font=("Helvetica", 12)).pack()
+        
+        # Preview canvas
+        self.output_canvas = tk.Canvas(self.preview_zone, bg="#162447", highlightthickness=0)
+        self.output_canvas.pack_forget()
+        
+    def create_footer(self):
+        """Create footer with action buttons"""
+        footer = tk.Frame(self.root, bg="#1a1a2e", height=80)
+        footer.pack(fill="x", padx=20, pady=(10, 20))
+        
+        # Progress bar
+        self.progress = ttk.Progressbar(footer, mode='indeterminate', length=400)
+        self.progress.pack(pady=(0, 10))
+        self.progress.pack_forget()
+        
+        # Status label
+        self.status_label = tk.Label(footer,
+                                     text="Ready to process",
+                                     bg="#1a1a2e",
+                                     fg="#888888",
+                                     font=("Helvetica", 10))
+        self.status_label.pack(pady=(0, 10))
+        
+        # Buttons container
+        btn_container = tk.Frame(footer, bg="#1a1a2e")
+        btn_container.pack()
+        
+        # Remove Background button
+        self.process_btn = tk.Button(btn_container,
+                                    text="🚀 Remove Background",
+                                    bg="#00d4ff",
+                                    fg="#1a1a2e",
+                                    font=("Helvetica", 12, "bold"),
+                                    relief="flat",
+                                    padx=30,
+                                    pady=12,
+                                    cursor="hand2",
+                                    state="disabled",
+                                    command=self.process_image)
+        self.process_btn.pack(side="left", padx=5)
+        
+        # Save button
+        self.save_btn = tk.Button(btn_container,
+                                 text="💾 Save Image",
+                                 bg="#0f3460",
+                                 fg="#ffffff",
+                                 font=("Helvetica", 12, "bold"),
+                                 relief="flat",
+                                 padx=30,
+                                 pady=12,
+                                 cursor="hand2",
+                                 state="disabled",
+                                 command=self.save_image)
+        self.save_btn.pack(side="left", padx=5)
+        
+        # Batch Process button
+        batch_btn = tk.Button(btn_container,
+                             text="📂 Batch Process",
+                             bg="#0f3460",
+                             fg="#ffffff",
+                             font=("Helvetica", 12, "bold"),
+                             relief="flat",
+                             padx=30,
+                             pady=12,
+                             cursor="hand2",
+                             command=self.batch_process)
+        batch_btn.pack(side="left", padx=5)
+        
+    def on_drop(self, event):
+        """Handle drag and drop"""
+        file_path = event.data.strip('{}')
+        self.load_image(file_path)
+        
+    def browse_file(self):
+        """Open file browser"""
+        file_path = filedialog.askopenfilename(
+            title="Select Image",
+            filetypes=[
+                ("Image files", "*.jpg *.jpeg *.png *.bmp *.webp"),
+                ("All files", "*.*")
+            ]
+        )
+        if file_path:
+            self.load_image(file_path)
+            
+    def load_image(self, file_path):
+        """Load and display input image"""
+        try:
+            self.input_path = file_path
+            
+            # Load image
+            img = Image.open(file_path)
+            
+            # Resize for display
+            display_img = self.resize_for_display(img, 450, 450)
+            self.preview_image = ImageTk.PhotoImage(display_img)
+            
+            # Hide placeholder, show canvas
+            self.drop_content.place_forget()
+            self.input_canvas.pack(fill="both", expand=True)
+            
+            # Display image
+            self.input_canvas.delete("all")
+            canvas_width = self.input_canvas.winfo_width() or 450
+            canvas_height = self.input_canvas.winfo_height() or 450
+            x = canvas_width // 2
+            y = canvas_height // 2
+            self.input_canvas.create_image(x, y, image=self.preview_image, anchor="center")
+            
+            # Enable process button
+            self.process_btn.config(state="normal", bg="#00d4ff")
+            self.status_label.config(text=f"Loaded: {Path(file_path).name}")
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to load image:\n{e}")
+            
+    def resize_for_display(self, img, max_width, max_height):
+        """Resize image maintaining aspect ratio"""
+        img.thumbnail((max_width, max_height), Image.Resampling.LANCZOS)
+        return img
+        
+    def process_image(self):
+        """Remove background from image"""
+        if not self.input_path or self.processing:
+            return
+            
+        # Check if rembg is installed
+        try:
+            from rembg import remove
+        except ImportError:
+            messagebox.showerror(
+                "Missing Library",
+                "Please install rembg first:\n\npip install rembg pillow"
+            )
+            return
+            
+        self.processing = True
+        self.process_btn.config(state="disabled", bg="#555555")
+        self.progress.pack(pady=(0, 10))
+        self.progress.start(10)
+        self.status_label.config(text="Processing... Please wait")
+        
+        # Process in thread to avoid freezing UI
+        thread = threading.Thread(target=self._process_thread)
+        thread.start()
+        
+    def _process_thread(self):
+        """Background processing thread"""
+        try:
+            from rembg import remove
+            
+            # Open and process
+            input_img = Image.open(self.input_path)
+            output_img = remove(input_img)
+            
+            # Store result
+            self.result_image = output_img
+            
+            # Display result
+            self.root.after(0, self.display_result, output_img)
+            
+        except Exception as e:
+            self.root.after(0, lambda: messagebox.showerror("Error", f"Processing failed:\n{e}"))
+            self.root.after(0, self.reset_processing_state)
+            
+    def display_result(self, output_img):
+        """Display processed image"""
+        try:
+            # Resize for display
+            display_img = self.resize_for_display(output_img.copy(), 450, 450)
+            
+            # Create checkerboard background for transparency
+            checker = self.create_checkerboard(display_img.size)
+            checker.paste(display_img, (0, 0), display_img)
+            
+            self.result_photo = ImageTk.PhotoImage(checker)
+            
+            # Hide placeholder, show canvas
+            self.preview_placeholder.place_forget()
+            self.output_canvas.pack(fill="both", expand=True)
+            
+            # Display
+            self.output_canvas.delete("all")
+            canvas_width = self.output_canvas.winfo_width() or 450
+            canvas_height = self.output_canvas.winfo_height() or 450
+            x = canvas_width // 2
+            y = canvas_height // 2
+            self.output_canvas.create_image(x, y, image=self.result_photo, anchor="center")
+            
+            # Enable save button
+            self.save_btn.config(state="normal", bg="#00d4ff")
+            self.status_label.config(text="✓ Background removed successfully!")
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to display result:\n{e}")
+            
+        finally:
+            self.reset_processing_state()
+            
+    def create_checkerboard(self, size, square_size=10):
+        """Create checkerboard pattern for transparency"""
+        img = Image.new('RGB', size, 'white')
+        pixels = img.load()
+        
+        for i in range(0, size[0], square_size):
+            for j in range(0, size[1], square_size):
+                if (i // square_size + j // square_size) % 2:
+                    for x in range(i, min(i + square_size, size[0])):
+                        for y in range(j, min(j + square_size, size[1])):
+                            pixels[x, y] = (220, 220, 220)
+        return img
+        
+    def reset_processing_state(self):
+        """Reset UI after processing"""
+        self.processing = False
+        self.progress.stop()
+        self.progress.pack_forget()
+        self.process_btn.config(state="normal", bg="#00d4ff")
+        
+    def save_image(self):
+        """Save processed image"""
+        if not self.result_image:
+            return
+            
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".png",
+            filetypes=[("PNG files", "*.png"), ("All files", "*.*")],
+            initialfile=f"{Path(self.input_path).stem}_no_bg.png"
+        )
+        
+        if file_path:
+            try:
+                self.result_image.save(file_path, 'PNG')
+                self.status_label.config(text=f"✓ Saved to: {Path(file_path).name}")
+                messagebox.showinfo("Success", f"Image saved successfully!\n\n{file_path}")
+            except Exception as e:
+                messagebox.showerror("Error", f"Failed to save:\n{e}")
+                
+    def batch_process(self):
+        """Batch process multiple images"""
+        folder = filedialog.askdirectory(title="Select Folder with Images")
+        if not folder:
+            return
+            
+        # Ask for output folder
+        output_folder = filedialog.askdirectory(title="Select Output Folder")
+        if not output_folder:
+            return
+            
+        try:
+            from rembg import remove
+            
+            # Get image files
+            extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.webp']
+            image_files = []
+            for ext in extensions:
+                image_files.extend(Path(folder).glob(f'*{ext}'))
+                image_files.extend(Path(folder).glob(f'*{ext.upper()}'))
+            
+            if not image_files:
+                messagebox.showwarning("No Images", "No images found in selected folder")
+                return
+                
+            # Confirm
+            if not messagebox.askyesno("Batch Process", 
+                                      f"Found {len(image_files)} images.\n\nProcess all?"):
+                return
+                
+            # Process
+            self.status_label.config(text=f"Processing {len(image_files)} images...")
+            
+            for idx, img_path in enumerate(image_files, 1):
+                self.status_label.config(text=f"Processing {idx}/{len(image_files)}: {img_path.name}")
+                self.root.update()
+                
+                try:
+                    input_img = Image.open(img_path)
+                    output_img = remove(input_img)
+                    output_path = Path(output_folder) / f"{img_path.stem}_no_bg.png"
+                    output_img.save(output_path, 'PNG')
+                except Exception as e:
+                    print(f"Failed {img_path.name}: {e}")
+                    
+            self.status_label.config(text=f"✓ Batch processing complete! Processed {len(image_files)} images")
+            messagebox.showinfo("Complete", f"Processed {len(image_files)} images successfully!")
+            
+        except ImportError:
+            messagebox.showerror("Missing Library", "Please install rembg first:\n\npip install rembg pillow")
+
+def main():
+    """Main entry point"""
+    root = TkinterDnD.Tk()
+    app = BackgroundRemoverGUI(root)
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()
